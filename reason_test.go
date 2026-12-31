@@ -45,9 +45,7 @@ func TestCloseReasonsAreRead(t *testing.T) {
 func moved(at, who string, fields ...string) change {
 	c := change{Author: user{DisplayName: who}, Created: at}
 	for _, f := range fields {
-		c.Items = append(c.Items, struct {
-			Field string `json:"field"`
-		}{f})
+		c.Items = append(c.Items, fieldChange{Field: f})
 	}
 	return c
 }

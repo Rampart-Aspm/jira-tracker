@@ -147,11 +147,14 @@ type issue struct {
 
 // change is an entry of the history of a ticket.
 type change struct {
-	Author  user   `json:"author"`
-	Created string `json:"created"`
-	Items   []struct {
-		Field string `json:"field"`
-	} `json:"items"`
+	Author  user          `json:"author"`
+	Created string        `json:"created"`
+	Items   []fieldChange `json:"items"`
+}
+
+type fieldChange struct {
+	Field string `json:"field"`
+	From  string `json:"fromString"`
 }
 
 // movedBy is who brought the ticket to the status that it has. Cloud gives the newest change first, Data Center the oldest.
@@ -647,9 +650,7 @@ func (s *server) ParseWebhook(_ context.Context, req *trackerv1.ParseWebhookRequ
 		Issue   issue  `json:"issue"`
 		User    user   `json:"user"`
 		Changes struct {
-			Items []struct {
-				Field string `json:"field"`
-			} `json:"items"`
+			Items []fieldChange `json:"items"`
 		} `json:"changelog"`
 		Comment struct {
 			Body   json.RawMessage `json:"body"`
@@ -659,14 +660,20 @@ func (s *server) ParseWebhook(_ context.Context, req *trackerv1.ParseWebhookRequ
 	if json.Unmarshal(raw, &p) != nil || !ticketKey.MatchString(p.Issue.Key) {
 		return out, nil
 	}
-	moved := slices.ContainsFunc(p.Changes.Items, func(c struct {
-		Field string `json:"field"`
-	}) bool {
-		return c.Field == "status"
-	})
-	who := p.User
+	changed := func(fields ...string) *fieldChange {
+		for i, c := range p.Changes.Items {
+			if slices.Contains(fields, c.Field) {
+				return &p.Changes.Items[i]
+			}
+		}
+		return nil
+	}
+	who, about := p.User, p.Issue.Key
+	if c := changed("Key"); c != nil && ticketKey.MatchString(c.From) {
+		about = c.From // it was moved, and Rampart knows it by the key it had
+	}
 	switch {
-	case p.Event == "jira:issue_updated" && moved:
+	case p.Event == "jira:issue_updated" && changed("status") != nil:
 		// Jira does not say which category the ticket was in. One that was open before is "reopened" too, and it stays open.
 		out.EventAction = "reopened"
 		if p.Issue.done() {
@@ -675,10 +682,12 @@ func (s *server) ParseWebhook(_ context.Context, req *trackerv1.ParseWebhookRequ
 	// Data Center tells a comment twice, and leaves the ticket out of the second message.
 	case t.cloud && p.Event == "comment_created", !t.cloud && p.Event == "jira:issue_updated" && p.Type == "issue_commented":
 		out.EventAction, out.Comment, who = "commented", cut(plain(p.Comment.Body), 4000), p.Comment.Author
+	case p.Event == "jira:issue_deleted", p.Event == "jira:issue_updated" && changed("Key", "assignee", "resolution") != nil:
+		// Nothing to do by itself, and Rampart reads the ticket again: who has it, where it is, and why it is done.
 	default:
 		return out, nil
 	}
-	out.ExternalRef, out.ActorId = p.Issue.Key, who.id(t)
+	out.ExternalRef, out.ActorId = about, who.id(t)
 	return out, nil
 }
 
