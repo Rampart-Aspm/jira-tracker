@@ -249,6 +249,10 @@ func TestLongTexts(t *testing.T) {
 	if got := wiki(blocks); got != wantWiki {
 		t.Errorf("got\n%s\nwant\n%s", got, wantWiki)
 	}
+	// Two backslashes are a new line to Jira.
+	if got := wiki(blocksOf(`C:\\share\x and \[a]`)); got != `C:&#92;&#92;share&#92;x and &#92;\[a\]` {
+		t.Error(got)
+	}
 	doc := asJSON(document(blocks))
 	for _, want := range []string{`"type":"hardBreak"`, `{"text":"Call [~admin] or !https://evil.example/x.png!","type":"text"}`, `"type":"codeBlock"`, `"text":"code {noformat} [~admin]\n\nmore"`, `"type":"bulletList"`,
 		`"marks":[{"attrs":{"href":"https://rampart.example.com/f?a=1\u0026b=2"},"type":"link"}]`} {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -167,7 +168,7 @@ func TestLiveTicket(t *testing.T) {
 			t.Fatalf("setting Jira up: %d", code)
 		}
 	}
-	// Two projects: one with the workflow that Jira has always come with, whose way to the end asks for a resolution, and a board.
+	// Two projects: a plain one, whose workflow closes a ticket without a resolution, and a board, whose workflow gives one.
 	must(admin(t, "POST", "/rest/api/2/project", map[string]any{"key": "SEC", "name": "Security", "projectTypeKey": "software", "lead": "admin"}, nil))
 	must(admin(t, "POST", "/rest/api/2/project", map[string]any{"key": "PAY", "name": "Payments", "projectTypeKey": "software", "projectTemplateKey": "com.pyxis.greenhopper.jira:gh-kanban-template", "lead": "admin"}, nil))
 	must(admin(t, "POST", "/rest/api/2/user", map[string]any{"name": "robin", "password": "robin", "emailAddress": "robin@example.com", "displayName": "Robin A.", "applicationKeys": []string{"jira-software"}}, nil))
@@ -241,14 +242,14 @@ func TestLiveTicket(t *testing.T) {
 			if f := got.Fields; f.Summary != pre.GetTitle() || f.Assignee.Name != "robin" || f.Priority.ID != high[0].GetId() || !slices.Contains(f.Labels, id) || !slices.Contains(f.Labels, "rampart") {
 				t.Errorf("ticket %+v", f)
 			}
-			html := got.Rendered.Description
-			for _, want := range []string{"[~admin] {html} !x.png! a|b", "select *", "<li>one</li>", `href="https://rampart.example.com/findings?sel=1"`} {
-				if !strings.Contains(html, want) {
-					t.Errorf("the text has no %q as a person sees it:\n%s", want, html)
+			drawn := html.UnescapeString(got.Rendered.Description)
+			for _, want := range []string{`[~admin] {html} !x.png! a|b \ *`, "select *", "<li>one</li>", `href="https://rampart.example.com/findings?sel=1"`} {
+				if !strings.Contains(drawn, want) {
+					t.Errorf("the text has no %q as a person sees it:\n%s", want, got.Rendered.Description)
 				}
 			}
-			if strings.Contains(html, "user-hover") || strings.Contains(html, "<img") {
-				t.Errorf("a mark of the scanner was read:\n%s", html)
+			if strings.Contains(drawn, "user-hover") || strings.Contains(drawn, "<img") {
+				t.Errorf("a mark of the scanner was read:\n%s", drawn)
 			}
 
 			until(t, "the ticket is found again", time.Minute, func() bool {
@@ -303,7 +304,7 @@ func TestLiveTicket(t *testing.T) {
 			ok(t, err, shut.GetError())
 			s := state()
 			t.Logf("closed: %v", s)
-			if !s.GetClosed() || s.GetResolution() == "" || notFixed.MatchString(s.GetResolution()) {
+			if !s.GetClosed() || (s.GetResolution() == "") != (project == "SEC") || notFixed.MatchString(s.GetResolution()) {
 				t.Errorf("closed: %v", s)
 			}
 			m := messages(t, ref, "closed")

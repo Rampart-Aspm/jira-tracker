@@ -102,7 +102,8 @@ func document(blocks []block) map[string]any {
 }
 
 // A text of a scanner can hold marks of Jira: [~name] calls a person, !address! loads a picture, {name} runs a macro.
-var quiet = strings.NewReplacer(`\`, `\\`, "{", `\{`, "}", `\}`, "[", `\[`, "]", `\]`, "!", `\!`, "|", `\|`)
+// Two backslashes are a new line to Jira, so a backslash is written as its number, which Jira shows as the letter.
+var quiet = strings.NewReplacer(`\`, "&#92;", "{", `\{`, "}", `\}`, "[", `\[`, "]", `\]`, "!", `\!`, "|", `\|`)
 
 func wiki(blocks []block) string {
 	var parts []string
