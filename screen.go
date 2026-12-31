@@ -310,7 +310,7 @@ func (s *server) plan(ctx context.Context, t *target, iss *trackerv1.IssuePayloa
 	if d.assignee = id; id != "" {
 		show("Assignee", name, iss.GetOwnerEmail())
 	} else {
-		d.notes = append(d.notes, note)
+		d.notes = append(d.notes, note+", so the ticket has no assignee.")
 	}
 
 	d.labels = append([]string{ownLabel}, t.settings.Labels...)
@@ -324,7 +324,7 @@ func (s *server) plan(ctx context.Context, t *target, iss *trackerv1.IssuePayloa
 	return d, nil
 }
 
-// assignee is who gets the ticket, or a sentence that says why nobody does.
+// assignee is who gets the ticket, or why nobody does.
 func (s *server) assignee(ctx context.Context, t *target, project string, iss *trackerv1.IssuePayload) (id, name, note string, err error) {
 	owner := iss.GetOwnerEmail()
 	id, decided := iss.GetMapped()["person"]
@@ -332,9 +332,9 @@ func (s *server) assignee(ctx context.Context, t *target, project string, iss *t
 	case id != "":
 		name = id
 	case owner == "":
-		return "", "", "Nobody in Rampart owns this finding, so the ticket has no assignee.", nil
+		return "", "", "Nobody in Rampart owns this finding", nil
 	case decided:
-		return "", "", "Nobody was chosen for " + owner + ", so the ticket has no assignee.", nil
+		return "", "", "Nobody was chosen for " + owner + "", nil
 	default:
 		items, _, err := s.people(ctx, t, owner, owner)
 		if err != nil && !unanswered(err) {
@@ -347,11 +347,11 @@ func (s *server) assignee(ctx context.Context, t *target, project string, iss *t
 		}
 		switch {
 		case err != nil:
-			return "", "", "Jira could not be asked for " + owner + ", so the ticket has no assignee. The token needs the permission \"Browse users and groups\".", nil
+			return "", "", "Jira could not be asked for " + owner + ", because the token needs the permission \"Browse users and groups\"", nil
 		case id == "" && len(items) > 1:
-			return "", "", fmt.Sprintf("%d accounts match %s, so the ticket has no assignee.", len(items), owner), nil
+			return "", "", fmt.Sprintf("%d accounts match %s", len(items), owner), nil
 		case id == "":
-			return "", "", "No account was found for " + owner + ", so the ticket has no assignee.", nil
+			return "", "", "No account was found for " + owner + "", nil
 		}
 	}
 	// Jira refuses the whole ticket for an assignee who may not have it.
@@ -374,7 +374,7 @@ func (s *server) assignee(ctx context.Context, t *target, project string, iss *t
 			return id, u.title(t), "", nil
 		}
 	}
-	return "", "", name + " cannot be assigned in " + project + ", so the ticket has no assignee.", nil
+	return "", "", name + " cannot be assigned in " + project + "", nil
 }
 
 func customValue(cf *trackerv1.CustomFieldValue) any {

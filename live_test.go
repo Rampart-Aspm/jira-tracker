@@ -272,6 +272,27 @@ func TestLiveTicket(t *testing.T) {
 				t.Errorf("open: %v", s)
 			}
 
+			for _, text := range []string{ref, strings.ToLower(ref), made.GetTicketUrl()} {
+				r, err := c.FindTicket(soon(t), &trackerv1.FindTicketRequest{Target: target, Text: text, Places: []string{project}})
+				ok(t, err, r.GetError())
+				if !r.GetFound() || r.GetTicketId() != ref || r.GetTicketUrl() != made.GetTicketUrl() || r.GetTitle() != pre.GetTitle() {
+					t.Errorf("%s: %v", text, r)
+				}
+			}
+			if r, err := c.FindTicket(soon(t), &trackerv1.FindTicketRequest{Target: target, Text: project + "-999", Places: []string{project}}); err != nil || r.GetError() != nil || r.GetFound() || r.GetReason() != "" {
+				t.Errorf("a ticket that is not there: %v %v", r, err)
+			}
+			for _, to := range []struct{ email, name string }{{"", ""}, {"nobody@example.com", ""}, {"robin@example.com", "Robin A."}} {
+				r, err := c.Assign(soon(t), &trackerv1.AssignRequest{Target: target, TicketRef: ref, Email: to.email})
+				ok(t, err, r.GetError())
+				if known := to.email != "nobody@example.com"; r.GetAssigned() != known || r.GetAssigneeName() != to.name || known == (r.GetReason() != "") {
+					t.Errorf("given to %q: %v", to.email, r)
+				}
+				if s := state(); s.GetAssigneeName() != to.name {
+					t.Errorf("given to %q, and %q has it", to.email, s.GetAssigneeName())
+				}
+			}
+
 			page := func() *trackerv1.PageRow {
 				r, err := c.Show(soon(t), &trackerv1.ShowRequest{Target: target, Page: "tickets", Places: []string{"PAY"}})
 				ok(t, err, r.GetError())
