@@ -128,3 +128,46 @@ jobs:
       - name: What the container and Jira wrote
         if: failure()
         run: docker logs tracker || true; docker logs --tail 80 jira || true; docker exec jira sh -c 'tail -n 150 /var/atlassian/application-data/jira/log/atlassian-jira.log' || true
+
+  # Rampart, this container and a real Jira together: tickets are opened, closed and opened again, and what a person does in Jira comes back.
+  rampart:
+    name: Rampart with a real Jira
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: rampart
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: docker load < image.tar.gz
+      - name: Start the container as Kubernetes does
+        run: docker run -d --name tracker --network host -e TRACKER_LISTEN=127.0.0.1:50051 --read-only --cap-drop ALL --security-opt no-new-privileges --memory 128m jira-tracker:ci
+      - name: Start Rampart
+        run: scripts/rampart.sh
+        env:
+          RAMPART_REF: ${{ vars.RAMPART_REF || 'main' }}
+          RAMPART_PASSWORD_FILE: ${{ runner.temp }}/rampart-password
+      - name: Start Jira and set it up
+        run: scripts/jira.sh
+        env:
+          JIRA_VERSION: "11.3.15"
+          JIRA_TOKEN_FILE: ${{ runner.temp }}/jira-token
+      - name: The test
+        run: go test -tags live -run "TestRampartWithJira" -v -count=1 -timeout 35m .
+        env:
+          LIVE_JIRA: http://127.0.0.1:8080
+          LIVE_JIRA_TOKEN_FILE: ${{ runner.temp }}/jira-token
+          RAMPART_PASSWORD_FILE: ${{ runner.temp }}/rampart-password
+      - name: What the programs wrote
+        if: failure()
+        run: |
+          docker logs --tail 150 rampart || true
+          docker logs --tail 60 tracker || true
+          kubectl --context kind-rampart get tickettrackers,clusterexternaltrackers -A -o yaml || true

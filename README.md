@@ -156,6 +156,8 @@ CI also installs the chart on a kind cluster, and runs the image against a **rea
 publishes): a ticket is opened, found, commented, assigned, started, closed and reopened there in two kinds of workflow, and Jira calls back. The public sites of Atlassian are asked what a
 token that is none gets, from Cloud and from Data Center.
 
+A job of its own runs **Rampart with a real Jira** (`scripts/rampart.sh`, `rampart_test.go`): the newest published image of Rampart, this container and a Jira Data Center. New findings get tickets, a fault that is gone closes its ticket and one that comes back opens it again, a person who closes a ticket is answered, and a wrong token loses nothing.
+
 `api/tracker/v1/tracker.proto` is a copy of Rampart's; CI compares the two. The repository variable `RAMPART_REF` names the branch or tag of Rampart it is compared with (`main` when
 it is empty).
 
@@ -163,6 +165,5 @@ it is empty).
 
 ### Not done yet
 
-- A running Rampart has not called this service yet. Its tests call it as Rampart does.
 - **Opening a ticket in Jira Cloud was never tried on a real site**, which needs an account there. The calls follow Atlassian's description of version 3 of the API, and what could be asked of
   a public site without an account was asked.
