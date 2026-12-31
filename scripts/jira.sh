@@ -16,7 +16,16 @@ PY
 )
 echo "a licence of ${#licence} characters"
 
-docker run -d --name jira --network host -e JVM_MAXIMUM_MEMORY=2g -e ATL_TOMCAT_ADDRESS=127.0.0.1 "atlassian/jira-software:$version"
+# Jira has no database of its own any more. The password is for this one run, on an address that only this machine reaches.
+docker run -d --name jira-db --network host -e POSTGRES_USER=jira -e POSTGRES_PASSWORD=jira -e POSTGRES_DB=jira -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
+  postgres:16-alpine -c listen_addresses=127.0.0.1 -c port=15432
+until docker exec jira-db pg_isready -q -h 127.0.0.1 -p 15432 -U jira; do
+  ((SECONDS < 120)) || { docker logs --tail 20 jira-db >&2; exit 1; }
+  sleep 1
+done
+docker run -d --name jira --network host -e JVM_MAXIMUM_MEMORY=2g -e ATL_TOMCAT_ADDRESS=127.0.0.1 \
+  -e ATL_JDBC_URL=jdbc:postgresql://127.0.0.1:15432/jira -e ATL_JDBC_USER=jira -e ATL_JDBC_PASSWORD=jira \
+  -e ATL_DB_DRIVER=org.postgresql.Driver -e ATL_DB_TYPE=postgres72 -e ATL_DB_SCHEMA_NAME=public "atlassian/jira-software:$version"
 state() { curl -s -m 10 "$base/status" | tr -d '{}"' || true; }
 until s=$(state); [[ "$s" == state:FIRST_RUN ]]; do
   ((SECONDS < 420)) || { echo "Jira is '$s' and not FIRST_RUN after $SECONDS seconds" >&2; docker logs --tail 40 jira >&2; exit 1; }

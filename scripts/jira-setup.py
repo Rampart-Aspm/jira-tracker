@@ -5,7 +5,7 @@ import html.parser, http.cookiejar, json, re, sys, time, urllib.error, urllib.pa
 
 base, licence = sys.argv[1].rstrip("/"), sys.argv[2]
 ANSWERS = {
-    "setupOption": "classic", "databaseOption": "internal", "title": "Test", "mode": "private", "baseURL": base, "setupLicenseKey": licence,
+    "setupOption": "classic", "title": "Test", "mode": "private", "baseURL": base, "setupLicenseKey": licence,
     "username": "admin", "password": "admin", "confirm": "admin", "fullname": "Admin", "email": "admin@example.com", "noemail": "true",
 }
 
