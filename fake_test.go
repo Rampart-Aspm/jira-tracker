@@ -43,10 +43,11 @@ type fakeProject struct {
 }
 
 type fakeIssue struct {
-	Key, OldKey, Status, Resolution string
-	Fields                          map[string]any
-	Comments                        []any
-	Watchers                        []string
+	ID, Key, OldKey, Status, Resolution string
+	Fields                              map[string]any
+	Comments                            []any
+	Watchers                            []string
+	History                             []change // the oldest first
 }
 
 func newFake(t *testing.T, cloud bool) *fake {
@@ -109,6 +110,7 @@ func (f *fake) add(i fakeIssue) *fakeIssue {
 		i.Fields["labels"] = []any{"rampart", "rampart-f1"}
 	}
 	f.issues = append(f.issues, &i)
+	i.ID = strconv.Itoa(10000 + len(f.issues))
 	return &i
 }
 
@@ -122,7 +124,7 @@ func (f *fake) find(key string) *fakeIssue {
 	return nil
 }
 
-func (f *fake) json(i *fakeIssue, fields []string) map[string]any {
+func (f *fake) json(i *fakeIssue, fields []string, history bool) map[string]any {
 	if len(fields) == 0 && f.cloud {
 		return map[string]any{"id": "1"} // the new search gives nothing else, not even the key
 	}
@@ -145,7 +147,15 @@ func (f *fake) json(i *fakeIssue, fields []string) map[string]any {
 	for _, k := range fields {
 		out[k] = all[k]
 	}
-	return map[string]any{"id": "1", "key": i.Key, "fields": out}
+	got := map[string]any{"id": i.ID, "key": i.Key, "fields": out}
+	if history {
+		h := slices.Clone(i.History)
+		if f.cloud {
+			slices.Reverse(h)
+		}
+		got["changelog"] = map[string]any{"histories": h}
+	}
+	return got
 }
 
 var (
@@ -203,21 +213,21 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		no(404, nil, "null for uri: "+r.URL.Path)
 		return
 	}
-	issues := func(match func(*fakeIssue) bool, most int, fields []string) {
-		out := []any{}
-		for n := len(f.issues) - 1; n >= 0 && len(out) < most; n-- {
-			if match(f.issues[n]) {
-				out = append(out, f.json(f.issues[n], fields))
-			}
-		}
-		say(200, map[string]any{"issues": out, "isLast": true})
-	}
 	names := func(v any) (out []string) {
 		list, _ := v.([]any)
 		for _, x := range list {
 			out = append(out, fmt.Sprint(x))
 		}
 		return out
+	}
+	issues := func(match func(*fakeIssue) bool, most int, fields []string) {
+		out := []any{}
+		for n := len(f.issues) - 1; n >= 0 && len(out) < most; n-- {
+			if match(f.issues[n]) {
+				out = append(out, f.json(f.issues[n], fields, slices.Contains(names(in["expand"]), "changelog")))
+			}
+		}
+		say(200, map[string]any{"issues": out, "isLast": true})
 	}
 	switch {
 	case path == "/myself":
@@ -343,7 +353,7 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		switch r.Method + " " + sub {
 		case "GET ":
-			say(200, f.json(i, strings.Split(q.Get("fields"), ",")))
+			say(200, f.json(i, strings.Split(q.Get("fields"), ","), false))
 		case "GET transitions":
 			say(200, map[string]any{"transitions": f.ways})
 		case "POST transitions":

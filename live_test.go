@@ -263,12 +263,12 @@ func TestLiveTicket(t *testing.T) {
 				t.Helper()
 				r, err := c.PollStates(soon(t), &trackerv1.PollStatesRequest{Target: target, TicketRefs: []string{ref, project + "-999"}})
 				ok(t, err, r.GetError())
-				if r.GetStates()[1].GetExternalStatus() != "missing" {
+				if !r.GetStates()[1].GetMissing() {
 					t.Errorf("a ticket that is not there: %v", r.GetStates()[1])
 				}
 				return r.GetStates()[0]
 			}
-			if s := state(); s.GetClosed() || s.GetUpdatedAtRfc3339() == "" {
+			if s := state(); s.GetClosed() || s.GetUpdatedAtRfc3339() == "" || s.GetCategory() != "todo" || s.GetAssigneeName() != "Robin A." || s.GetPlatformId() == "" || s.GetTicketUrl() != made.GetTicketUrl() {
 				t.Errorf("open: %v", s)
 			}
 
@@ -296,7 +296,7 @@ func TestLiveTicket(t *testing.T) {
 			press("assign", ref, nil)
 			press("assign", ref, map[string]string{"person": "admin"})
 			press("start", ref, nil)
-			if s := state(); s.GetClosed() {
+			if s := state(); s.GetClosed() || s.GetCategory() != "doing" {
 				t.Errorf("started: %v", s)
 			}
 
@@ -304,7 +304,7 @@ func TestLiveTicket(t *testing.T) {
 			ok(t, err, shut.GetError())
 			s := state()
 			t.Logf("closed: %v", s)
-			if !s.GetClosed() || (s.GetResolution() == "") != (project == "SEC") || notFixed.MatchString(s.GetResolution()) {
+			if !s.GetClosed() || (s.GetResolution() == "") != (project == "SEC") || notFixed.MatchString(s.GetResolution()) || s.GetCategory() != "done" || s.GetReason() != fixed || s.GetClosedByName() == "" {
 				t.Errorf("closed: %v", s)
 			}
 			m := messages(t, ref, "closed")
@@ -326,7 +326,7 @@ func TestLiveTicket(t *testing.T) {
 			press("close", key, nil)
 
 			must(admin(t, "DELETE", "/rest/api/2/issue/"+ref, nil, nil))
-			if s := state(); s.GetExternalStatus() != "missing" {
+			if s := state(); !s.GetMissing() {
 				t.Errorf("deleted: %v", s)
 			}
 		})
