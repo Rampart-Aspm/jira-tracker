@@ -295,7 +295,7 @@ func (r *rampart) workOnTickets(refs map[string]string) {
 		}
 		return out
 	}
-	if code, got := r.post("/api/v1/tickets", map[string]any{"ids": ids("old-fault", "said-done")}); code != 200 || !strings.Contains(got, `"asked":1`) || !strings.Contains(got, `"has_ticket":1`) {
+	if code, got := r.post("/api/v1/tickets", map[string]any{"ids": ids("old-fault", "said-done")}); code != 202 || !strings.Contains(got, `"asked":1`) || !strings.Contains(got, `"has_ticket":1`) {
 		t.Errorf("asked for tickets: %d %s", code, got)
 	}
 	until(t, "the old finding has the ticket that was asked for", soonEnough, func() bool { refs["old-fault"] = r.ticket("old-fault").Ref; return refs["old-fault"] != "" })
