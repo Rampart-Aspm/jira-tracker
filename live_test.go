@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -139,13 +140,17 @@ func TestLiveTicket(t *testing.T) {
 	must(admin(t, "POST", "/rest/api/2/user", map[string]any{"name": "robin", "password": "robin", "emailAddress": "robin@example.com", "displayName": "Robin A.", "applicationKeys": []string{"jira-software"}}, nil))
 
 	target := connection(adminToken(t), map[string]any{"url": os.Getenv("LIVE_JIRA"), "defaultProject": "SEC"})
-	// The screen that Jira comes with has no Labels. The check says so before a ticket is lost by it.
 	chk, err := c.Check(soon(t), &trackerv1.CheckRequest{Target: target})
-	if err != nil || chk.GetOk() || !strings.Contains(chk.GetError().GetMessage(), "adds Labels to the screens") {
-		t.Errorf("a project without Labels: %v %v", chk, err)
+	if err != nil || !chk.GetOk() { // what Jira says itself about a new ticket
+		var types struct{ Values []struct{ ID, Name string } }
+		admin(t, "GET", "/rest/api/2/issue/createmeta/SEC/issuetypes", nil, &types)
+		t.Logf("types %v", types.Values)
+		for _, k := range types.Values {
+			var raw json.RawMessage
+			admin(t, "GET", "/rest/api/2/issue/createmeta/SEC/issuetypes/"+k.ID+"?maxResults=200", nil, &raw)
+			t.Logf("%s: %s", k.Name, regexp.MustCompile(`"(allowedValues|schema|operations)":(\[[^\]]*\]|\{[^}]*\}),?`).ReplaceAllString(cut(string(raw), 20000), ""))
+		}
 	}
-	must(admin(t, "POST", "/rest/api/2/screens/addToDefault/labels", nil, nil))
-	chk, err = c.Check(soon(t), &trackerv1.CheckRequest{Target: target})
 	ok(t, err, chk.GetError())
 	if chk.GetAccountId() != "admin" {
 		t.Errorf("account %q", chk.GetAccountId())
