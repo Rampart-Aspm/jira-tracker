@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -102,6 +101,21 @@ func adminToken(t *testing.T) string {
 // admin calls Jira as its administrator, for what the tracker itself never does.
 func admin(t *testing.T, method, path string, body, out any) int {
 	t.Helper()
+	code, got := call(t, method, path, body, out)
+	if code >= 300 {
+		t.Logf("%s %s: %d %s", method, path, code, cut(got, 600))
+	}
+	return code
+}
+
+func quietly(t *testing.T, method, path string, body, out any) int {
+	t.Helper()
+	code, _ := call(t, method, path, body, out)
+	return code
+}
+
+func call(t *testing.T, method, path string, body, out any) (int, string) {
+	t.Helper()
 	raw, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(soon(t), method, os.Getenv("LIVE_JIRA")+path, bytes.NewReader(raw))
 	if err != nil {
@@ -116,14 +130,33 @@ func admin(t *testing.T, method, path string, body, out any) int {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	got, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		t.Logf("%s %s: %d %s", method, path, resp.StatusCode, cut(string(got), 600))
-	} else if out != nil {
+	if resp.StatusCode < 300 && out != nil {
 		if err := json.Unmarshal(got, out); err != nil {
 			t.Fatalf("%s %s: %v: %s", method, path, err, got)
 		}
 	}
-	return resp.StatusCode
+	return resp.StatusCode, string(got)
+}
+
+// addToScreens puts fields on every screen, as an administrator does by hand. Jira names no list of the screens, so their ids are tried.
+func addToScreens(t *testing.T, fields ...string) {
+	t.Helper()
+	done := 0
+	for _, from := range []int{1, 10000} {
+		for id := from; id < from+30; id++ {
+			at := fmt.Sprintf("/rest/api/2/screens/%d/tabs", id)
+			var tabs []struct{ ID int }
+			if quietly(t, "GET", at, nil, &tabs) >= 300 || len(tabs) == 0 {
+				continue
+			}
+			for _, f := range fields { // 400 when it is there already
+				if quietly(t, "POST", fmt.Sprintf("%s/%d/fields", at, tabs[0].ID), map[string]string{"fieldId": f}, nil) < 300 {
+					done++
+				}
+			}
+		}
+	}
+	t.Logf("%d fields were added to screens", done)
 }
 
 func TestLiveTicket(t *testing.T) {
@@ -140,17 +173,14 @@ func TestLiveTicket(t *testing.T) {
 	must(admin(t, "POST", "/rest/api/2/user", map[string]any{"name": "robin", "password": "robin", "emailAddress": "robin@example.com", "displayName": "Robin A.", "applicationKeys": []string{"jira-software"}}, nil))
 
 	target := connection(adminToken(t), map[string]any{"url": os.Getenv("LIVE_JIRA"), "defaultProject": "SEC"})
+	// A project that is made without a template gets screens of its own, and they have neither Labels nor Assignee. The check says so before a
+	// ticket is lost by it.
 	chk, err := c.Check(soon(t), &trackerv1.CheckRequest{Target: target})
-	if err != nil || !chk.GetOk() { // what Jira says itself about a new ticket
-		var types struct{ Values []struct{ ID, Name string } }
-		admin(t, "GET", "/rest/api/2/issue/createmeta/SEC/issuetypes", nil, &types)
-		t.Logf("types %v", types.Values)
-		for _, k := range types.Values {
-			var raw json.RawMessage
-			admin(t, "GET", "/rest/api/2/issue/createmeta/SEC/issuetypes/"+k.ID+"?maxResults=200", nil, &raw)
-			t.Logf("%s: %s", k.Name, regexp.MustCompile(`"(allowedValues|schema|operations)":(\[[^\]]*\]|\{[^}]*\}),?`).ReplaceAllString(cut(string(raw), 20000), ""))
-		}
+	if err != nil || chk.GetOk() || !strings.Contains(chk.GetError().GetMessage(), "adds Labels to the screens") {
+		t.Errorf("a project without Labels: %v %v", chk, err)
 	}
+	addToScreens(t, "labels", "assignee")
+	chk, err = c.Check(soon(t), &trackerv1.CheckRequest{Target: target})
 	ok(t, err, chk.GetError())
 	if chk.GetAccountId() != "admin" {
 		t.Errorf("account %q", chk.GetAccountId())
