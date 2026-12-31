@@ -34,4 +34,4 @@ done
 
 python3 -I "$(dirname "$0")/jira-setup.py" "$base" "$licence" || { docker logs --tail 40 jira >&2; exit 1; }
 curl -fsS -u admin:admin "$base/rest/api/2/myself" -o /dev/null
-curl -fsS "$base/rest/api/2/serverInfo"; echo
+curl -fsS -u admin:admin "$base/rest/api/2/serverInfo"; echo   # a private Jira answers 401 to a stranger
