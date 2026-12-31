@@ -125,4 +125,4 @@ jobs:
           LIVE_JIRA: http://127.0.0.1:8080
       - name: What the container and Jira wrote
         if: failure()
-        run: docker logs tracker; docker logs --tail 80 jira; docker exec jira sh -c 'tail -n 150 /var/atlassian/application-data/jira/log/atlassian-jira.log' || true
+        run: docker logs tracker || true; docker logs --tail 80 jira || true; docker exec jira sh -c 'tail -n 150 /var/atlassian/application-data/jira/log/atlassian-jira.log' || true
