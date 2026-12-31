@@ -526,6 +526,11 @@ func TestWebhook(t *testing.T) {
 		{"closed, without a resolution", dc, update("Closed", "done", "null", "status"), "closed", "", "robin", ""},
 		{"opened again", cloud, update("Backlog", "new", "null", "status"), "reopened", "", "acc-1", ""},
 		{"a name that means nothing", cloud, update("Done", "indeterminate", "null", "status"), "reopened", "", "acc-1", ""},
+		{"it has somebody else", cloud, update("To Do", "new", "null", "assignee"), "read", "", "acc-1", ""},
+		{"the reason was changed", dc, update("Done", "done", `{"name":"Won't Do"}`, "resolution"), "read", "", "robin", ""},
+		{"deleted", dc, `{"webhookEvent":"jira:issue_deleted",` + user + `,` + about + `}`, "read", "", "robin", ""},
+		{"moved to another project", cloud, `{"webhookEvent":"jira:issue_updated","issue_event_type_name":"issue_moved",` + user + `,"issue":{"key":"PAY-9","fields":{}},"changelog":{"items":[{"field":"project","fromString":"Security"},{"field":"Key","fromString":"SEC-1","toString":"PAY-9"}]}}`, "read", "", "acc-1", ""},
+		{"moved, and its status with it", cloud, `{"webhookEvent":"jira:issue_updated",` + user + `,"issue":{"key":"PAY-9","fields":{"status":{"name":"Open","statusCategory":{"key":"new"}}}},"changelog":{"items":[{"field":"status"},{"field":"Key","fromString":"SEC-1","toString":"PAY-9"}]}}`, "reopened", "", "acc-1", ""},
 		{"another field of a closed ticket", cloud, update("Done", "done", `{"name":"Fixed"}`, "summary"), "ignored", "", "", ""},
 		{"a comment", cloud, `{"webhookEvent":"comment_created",` + about + `,` + said + `}`, "commented", "", "acc-2", "see [this|https://example.com]"},
 		{"a comment of Data Center", dc, `{"webhookEvent":"jira:issue_updated","issue_event_type_name":"issue_commented",` + user + `,` + about + `,` + said + `}`, "commented", "", "sam", "see [this|https://example.com]"},
@@ -536,7 +541,11 @@ func TestWebhook(t *testing.T) {
 		{"no JSON", cloud, `hello`, "ignored", "", "", ""},
 	} {
 		r, err := newServer().ParseWebhook(bg, &trackerv1.ParseWebhookRequest{Target: c.target, Headers: signed("s3cret", c.body), Body: []byte(c.body), WebhookSecret: "s3cret"})
-		if err != nil || !r.GetVerified() || r.GetEventAction() != c.action || r.GetResolution() != c.resolution || r.GetActorId() != c.actor || r.GetComment() != c.comment || r.GetDeliveryId() != "d-1" {
+		action := c.action
+		if action == "read" { // the action says nothing, and Rampart reads the ticket
+			action = "ignored"
+		}
+		if err != nil || !r.GetVerified() || r.GetEventAction() != action || r.GetResolution() != c.resolution || r.GetActorId() != c.actor || r.GetComment() != c.comment || r.GetDeliveryId() != "d-1" {
 			t.Errorf("%s: %v %v", c.name, r, err)
 		}
 		if want := map[bool]string{true: "", false: "SEC-1"}[c.action == "ignored"]; r.GetExternalRef() != want {

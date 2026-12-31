@@ -325,7 +325,15 @@ func TestLiveTicket(t *testing.T) {
 			key := hand.GetLink()[strings.LastIndex(hand.GetLink(), "/")+1:]
 			press("close", key, nil)
 
+			// Neither message says what to do, and both name the ticket, so that Rampart reads it. One for each project: they look the same.
+			if project == "SEC" {
+				must(admin(t, "PUT", "/rest/api/2/issue/"+ref+"/assignee", map[string]string{"name": "admin"}, nil))
+				messages(t, ref, "ignored")
+			}
 			must(admin(t, "DELETE", "/rest/api/2/issue/"+ref, nil, nil))
+			if project == "PAY" {
+				messages(t, ref, "ignored")
+			}
 			if s := state(); !s.GetMissing() {
 				t.Errorf("deleted: %v", s)
 			}
@@ -356,7 +364,7 @@ func listen(t *testing.T) func(t *testing.T, ref, action string) *trackerv1.Pars
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	code := admin(t, "POST", "/rest/jira-webhook/1.0/webhooks", map[string]any{"name": "rampart", "url": fmt.Sprintf("http://%s/hook", l.Addr()), "active": "true",
-		"events": []string{"jira:issue_created", "jira:issue_updated", "comment_created"}, "configuration": map[string]string{"EXCLUDE_BODY": "false", "SECRET": secret}}, nil)
+		"events": []string{"jira:issue_created", "jira:issue_updated", "jira:issue_deleted", "comment_created"}, "configuration": map[string]string{"EXCLUDE_BODY": "false", "SECRET": secret}}, nil)
 	if code >= 300 {
 		t.Fatalf("no webhook: %d", code)
 	}

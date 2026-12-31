@@ -67,11 +67,11 @@ In Rampart, **Ticketing** lists it, and **Set up** opens its screen.
 
 ### What comes back, and the webhook
 
-Rampart reads its open tickets every 15 minutes. Nothing has to be set up for that. With a webhook it reads a ticket as soon as it changes:
+Rampart reads its open tickets every 15 minutes. Nothing has to be set up for that. With a webhook it reads a ticket within a minute after its status, its resolution, its assignee or its project changed, or it was deleted:
 
 1. Add to the `TicketTracker`: `twoWaySync: {enabled: true}` and `webhookSecretRef: {name: jira, key: webhook}`, a secret of your own choice.
 2. **Ticketing**, *Connections*, shows the address, which ends with `/hooks/tracker/` and an id.
-3. In Jira: *Settings*, *System*, *Webhooks*. Give it the address and the secret, and the event *Issue: updated*. Jira must reach the address over https.
+3. In Jira: *Settings*, *System*, *Webhooks*. Give it the address and the secret, and the events *Issue: updated* and *Issue: deleted*. Jira must reach the address over https.
 
 *Connections* says when the last message came, and why one was refused.
 
