@@ -314,10 +314,14 @@ func TestRampartWithJira(t *testing.T) {
 		t.Errorf("the old finding has %+v, and Jira has %d tickets", tk, countInJira(t))
 	}
 
-	if code := admin(t, "PUT", "/rest/api/2/issue/"+refs["said-done"]+"/assignee", map[string]string{"name": "admin"}, nil); code >= 300 {
+	// Jira gives every new ticket to the lead of the project, so it goes to somebody else here.
+	if code := admin(t, "POST", "/rest/api/2/user", map[string]any{"name": "robin", "password": "robin", "emailAddress": "robin@example.com", "displayName": "Robin A.", "applicationKeys": []string{"jira-software"}}, nil); code >= 300 {
+		t.Fatalf("no second person: %d", code)
+	}
+	if code := admin(t, "PUT", "/rest/api/2/issue/"+refs["said-done"]+"/assignee", map[string]string{"name": "robin"}, nil); code >= 300 {
 		t.Fatalf("not assigned: %d", code)
 	}
-	until(t, "Rampart shows who has the ticket", soonEnough, func() bool { return r.ticket("said-done").Assignee != "" })
+	until(t, "Rampart shows who has the ticket", soonEnough, func() bool { return r.ticket("said-done").Assignee == "Robin A." })
 	if s, _ := r.tracker(); s.Hook == "" {
 		t.Error("no message of Jira arrived")
 	}
