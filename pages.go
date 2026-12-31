@@ -150,7 +150,7 @@ func (s *server) form(ctx context.Context, t *target, project string) (form, err
 	case len(missing) > 0:
 		f.problem = "It asks for fields that Rampart does not always send: " + strings.Join(missing, ", ") + ". Set them in customFields"
 	case !f.has["labels"]:
-		f.problem = "Labels is not a field of a new ticket here. Rampart finds its tickets by them"
+		f.problem = "Labels is not a field of a new ticket here, and Rampart finds its tickets by them. A Jira administrator adds Labels to the screens of the project"
 	}
 	return f, nil
 }

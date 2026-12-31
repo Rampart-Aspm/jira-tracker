@@ -38,7 +38,7 @@ func TestPageOfProjects(t *testing.T) {
 			"PAY":  "PAY | Can be opened(good) | Not in this project, left out(warning) | Not in this project, left out(warning) # ",
 			"OPS":  "OPS | It has no type Task. It has: Incident(bad) |  |  # ",
 			"GONE": "GONE | There is no such project, or this token may not open tickets in it(bad) |  |  # ",
-			"OLD":  "OLD | Labels is not a field of a new ticket here. Rampart finds its tickets by them(bad) |  |  # ",
+			"OLD":  "OLD | Labels is not a field of a new ticket here, and Rampart finds its tickets by them. A Jira administrator adds Labels to the screens of the project(bad) |  |  # ",
 		} {
 			if got[key] != want {
 				t.Errorf("%s: %q", key, got[key])
