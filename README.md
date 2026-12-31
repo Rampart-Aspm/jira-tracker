@@ -166,6 +166,8 @@ token that is none gets, from Cloud and from Data Center.
 
 A job of its own runs **Rampart with a real Jira** (`scripts/rampart.sh`, `rampart_test.go`): the newest published image of Rampart, this container and a Jira Data Center. New findings get tickets, a fault that is gone closes its ticket and one that comes back opens it again, a person who closes a ticket is answered, a ticket that was there is linked, commented and given to somebody, and a wrong token loses nothing.
 
+CI also runs the test that every tracker container has to pass, `hack/tracker-check` of Rampart.
+
 `api/tracker/v1/tracker.proto` is a copy of Rampart's; CI compares the two. The repository variable `RAMPART_REF` names the branch or tag of Rampart it is compared with (`main` when
 it is empty).
 
