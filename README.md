@@ -3,6 +3,7 @@
 A [Rampart](https://github.com/taha2samy-3/Rampart) **ticket tracker** for Jira Cloud and Jira Data Center: a small gRPC service that Rampart calls, and that calls Jira. It
 
 - opens a ticket for a finding, finds it again, comments on it, closes it when the finding is closed, and opens it again when the finding comes back;
+- tells Rampart what people do to a ticket in Jira: that it was closed and why, opened again, moved or deleted, and who has it;
 - brings its **own screen into Rampart**: who gets a ticket, in which project, with which priority, and how a ticket would look before one is opened;
 - shows the open tickets on that screen, with *Comment*, *Assign*, *Add a follower* and *Start the work*, and says whether each project takes tickets.
 
@@ -64,7 +65,28 @@ spec:
 
 In Rampart, **Ticketing** lists it, and **Set up** opens its screen.
 
-Give the token an account of its own. Its tickets then carry its name, and Rampart can tell what it did itself from what a person did.
+### What comes back, and the webhook
+
+Rampart reads its open tickets every 15 minutes. Nothing has to be set up for that. With a webhook it reads a ticket as soon as it changes:
+
+1. Add to the `TicketTracker`: `twoWaySync: {enabled: true}` and `webhookSecretRef: {name: jira, key: webhook}`, a secret of your own choice.
+2. **Ticketing**, *Connections*, shows the address, which ends with `/hooks/tracker/` and an id.
+3. In Jira: *Settings*, *System*, *Webhooks*. Give it the address and the secret, and the event *Issue: updated*. Jira must reach the address over https.
+
+*Connections* says when the last message came, and why one was refused.
+
+| Closed in Jira as | Rampart |
+|---|---|
+| Done, Fixed, Resolved, Closed, Complete, Duplicate, or a name that is not here | waits for the next scan. When it still finds the fault, the ticket is opened again |
+| Won't Do, Won't Fix, Risk Accepted | asks for an acceptance of the risk |
+| False Positive, Not Affected, Not Vulnerable | asks a person to look |
+
+The resolution counts, and the status where it says more: many workflows give every closed ticket the resolution *Done*. Names of your own workflow go into `closeReasons`.
+
+Give the token an account of its own. Its tickets then carry its name, and people can tell what Rampart did from what a person did.
+
+Each project needs the field **Labels** on the screen of a new ticket, because Rampart finds its tickets by a label. A project that was made without a template does not have it. The check and the
+page *Projects* say so.
 
 | Permission of the account | For |
 |---|---|
@@ -84,6 +106,7 @@ Give the token an account of its own. Its tickets then carry its name, and Rampa
 | `labels` | More labels for every ticket. `rampart` is always there. |
 | `closeStatus` | The status of a closed ticket. Left out: one that Jira counts as done, first of all one named Done, Fixed, Resolved or Closed. |
 | `closeResolution` | The resolution of a closed ticket, where the workflow asks for one. Left out: Fixed, Done or the like. |
+| `closeReasons` | What a resolution or a status of your Jira means, by its name: `{Rejected: false_positive, Declined: wont_do}`. The values are `fixed`, `wont_do`, `false_positive`, `not_affected`, `duplicate` and `other`. |
 | `customFields` | More fields, by their id, as `customfield_10050: "{{ finding.risk_score }}"`. Rampart fills them in. |
 | `deployment` | `cloud` or `datacenter`. Needed only when the address does not say it: a Jira Cloud that does not end with `.atlassian.net`. |
 
@@ -140,7 +163,6 @@ it is empty).
 
 ### Not done yet
 
-- Rampart does not receive webhooks for a `TicketTracker` yet, and does not ask for the state of tickets. The service answers both (`ParseWebhook`, `PollStates`).
+- A running Rampart has not called this service yet. Its tests call it as Rampart does.
 - **Opening a ticket in Jira Cloud was never tried on a real site**, which needs an account there. The calls follow Atlassian's description of version 3 of the API, and what could be asked of
   a public site without an account was asked.
-- A ticket that was moved to another project has another key. Its state is still read by the old one; a webhook names the new one, which Rampart does not know.

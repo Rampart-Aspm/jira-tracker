@@ -175,15 +175,18 @@ func TestPollReadsManyAtOnce(t *testing.T) {
 			status := map[bool]string{true: "Done", false: "To Do"}[want]
 			switch n {
 			case 230, 231:
-				want, status = false, "missing"
+				want, status = false, ""
 			case 232:
 				want, status = true, "Done"
+			}
+			if st.GetMissing() != (n == 230 || n == 231) || st.GetCurrentRef() != map[bool]string{true: "PAY-77"}[n == 4] {
+				t.Errorf("%d: %v", n, st)
 			}
 			if st.GetTicketRef() != refs[n] || st.GetClosed() != want || st.GetExternalStatus() != status || want && st.GetResolution() != "Fixed" {
 				t.Errorf("%d: %v", n, st)
 			}
 		}
-		if n := len(f.calls); n != 3+2 { // three pages, and one call for each that was not in them
+		if n := len(f.calls); n != 3+2+3 { // three pages, one call for each that was not in them, and who closed those of each page
 			t.Errorf("%d calls: %v", n, f.calls)
 		}
 	})

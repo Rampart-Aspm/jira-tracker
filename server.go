@@ -43,6 +43,7 @@ const configSchema = `{"type":"object","required":["url"],"properties":{` +
 	`"labels":{"type":"array","items":{"type":"string"},"description":"More labels for every ticket"},` +
 	`"closeStatus":{"type":"string","description":"The status of a ticket that is closed. Empty: one that Jira counts as done"},` +
 	`"closeResolution":{"type":"string","description":"The resolution of a ticket that is closed, where Jira asks for one. Empty: Fixed, Done or the like"},` +
+	`"closeReasons":{"type":"object","additionalProperties":{"enum":["fixed","wont_do","false_positive","not_affected","duplicate","other"]},"description":"What a resolution or a status of this Jira means, by its name, as Rejected: false_positive"},` +
 	`"customFields":{"type":"object","description":"More fields of every ticket, by their id, as customfield_10050"}}}`
 
 const exampleYAML = `apiVersion: rampart.aspm.dev/v1alpha1
@@ -139,6 +140,35 @@ type issue struct {
 			Name string `json:"name"`
 		} `json:"resolution"`
 	} `json:"fields"`
+	Changes struct {
+		Histories []change `json:"histories"`
+	} `json:"changelog"`
+}
+
+// change is an entry of the history of a ticket.
+type change struct {
+	Author  user   `json:"author"`
+	Created string `json:"created"`
+	Items   []struct {
+		Field string `json:"field"`
+	} `json:"items"`
+}
+
+// movedBy is who brought the ticket to the status that it has. Cloud gives the newest change first, Data Center the oldest.
+func (i issue) movedBy() (name string) {
+	var last time.Time
+	for _, h := range i.Changes.Histories {
+		at, err := time.Parse(jiraTime, h.Created)
+		if err != nil || at.Before(last) {
+			continue
+		}
+		for _, x := range h.Items {
+			if x.Field == "status" {
+				name, last = h.Author.DisplayName, at
+			}
+		}
+	}
+	return name
 }
 
 // status belongs to one of three categories, whatever name it has: new, indeterminate or done.
@@ -225,6 +255,10 @@ func (s *server) FindIssueByLabel(ctx context.Context, req *trackerv1.FindIssueB
 
 // search reads the first tickets of a query. The fields must be named: Jira Cloud gives nothing but a number otherwise, not even the key.
 func (s *server) search(ctx context.Context, t *target, jql string, most int, fields ...string) ([]issue, error) {
+	return s.searchWith(ctx, t, nil, jql, most, fields...)
+}
+
+func (s *server) searchWith(ctx context.Context, t *target, expand []string, jql string, most int, fields ...string) ([]issue, error) {
 	var page struct {
 		Issues []issue `json:"issues"`
 	}
@@ -234,6 +268,9 @@ func (s *server) search(ctx context.Context, t *target, jql string, most int, fi
 		path = t.api("/search/jql")
 	} else {
 		body["validateQuery"] = false // a key that is gone must not end the whole query
+	}
+	if len(expand) > 0 {
+		body["expand"] = expand
 	}
 	err := s.jira.do(ctx, t, http.MethodPost, path, body, &page)
 	return page.Issues, err
@@ -445,7 +482,7 @@ func (s *server) states(ctx context.Context, t *target, refs []string) ([]*track
 		}
 	}
 	if len(keys) > 0 {
-		found, err := s.many(ctx, t, keys)
+		found, err := s.many(ctx, t, nil, keys, stateFields...)
 		if err != nil && !unanswered(err) {
 			return nil, err
 		}
@@ -453,6 +490,7 @@ func (s *server) states(ctx context.Context, t *target, refs []string) ([]*track
 			known[found[n].Key] = &found[n]
 		}
 	}
+	site := s.jira.site(ctx, t)
 	states := make([]*trackerv1.PolledTicketState, len(refs))
 	var (
 		wg    sync.WaitGroup
@@ -465,7 +503,7 @@ func (s *server) states(ctx context.Context, t *target, refs []string) ([]*track
 	for n, r := range refs {
 		k := strings.ToUpper(strings.TrimSpace(r))
 		if i := known[k]; i != nil {
-			states[n] = stateOf(r, *i)
+			states[n] = t.stateOf(site, r, *i)
 			continue
 		}
 		if !ticketKey.MatchString(k) {
@@ -480,7 +518,7 @@ func (s *server) states(ctx context.Context, t *target, refs []string) ([]*track
 		wg.Go(func() {
 			defer func() { <-slots }()
 			var i issue
-			err := s.jira.do(ctx, t, http.MethodGet, t.issuePath(k)+"?fields=status,resolution,updated", nil, &i)
+			err := s.jira.do(ctx, t, http.MethodGet, t.issuePath(k)+"?fields="+strings.Join(stateFields, ","), nil, &i)
 			switch statusOf(err) {
 			case http.StatusNotFound, http.StatusGone:
 				states[n] = missing(r)
@@ -490,36 +528,93 @@ func (s *server) states(ctx context.Context, t *target, refs []string) ([]*track
 				once.Do(func() { first = err; stop() })
 				return
 			}
-			states[n] = stateOf(r, i)
+			states[n] = t.stateOf(site, r, i)
 		})
 	}
 	wg.Wait()
-	return slices.DeleteFunc(states, func(p *trackerv1.PolledTicketState) bool { return p == nil }), first
+	states = slices.DeleteFunc(states, func(p *trackerv1.PolledTicketState) bool { return p == nil })
+	if first == nil {
+		s.sayWhoClosed(ctx, t, states)
+	}
+	return states, first
 }
 
-func (s *server) many(ctx context.Context, t *target, keys []string) ([]issue, error) {
-	fields := []string{"status", "resolution", "updated"}
+// sayWhoClosed asks for the history of the tickets that are done. It is a name for people to read, so without an answer it is left out.
+func (s *server) sayWhoClosed(ctx context.Context, t *target, states []*trackerv1.PolledTicketState) {
+	var keys []string
+	for _, x := range states {
+		if x.GetClosed() {
+			keys = append(keys, keyNow(x))
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	found, err := s.many(ctx, t, []string{"changelog"}, keys, "status")
+	if err != nil {
+		return
+	}
+	for _, x := range states {
+		if n := slices.IndexFunc(found, func(i issue) bool { return i.Key == keyNow(x) }); x.GetClosed() && n >= 0 {
+			x.ClosedByName = found[n].movedBy()
+		}
+	}
+}
+
+func keyNow(x *trackerv1.PolledTicketState) string {
+	if x.GetCurrentRef() != "" {
+		return x.GetCurrentRef()
+	}
+	return strings.ToUpper(strings.TrimSpace(x.GetTicketRef()))
+}
+
+var stateFields = []string{"status", "resolution", "updated", "assignee"}
+
+func (s *server) many(ctx context.Context, t *target, expand, keys []string, fields ...string) ([]issue, error) {
 	if !t.cloud {
-		return s.search(ctx, t, "key in ("+strings.Join(keys, ",")+")", len(keys), fields...)
+		return s.searchWith(ctx, t, expand, "key in ("+strings.Join(keys, ",")+")", len(keys), fields...)
+	}
+	body := map[string]any{"issueIdsOrKeys": keys, "fields": fields}
+	if len(expand) > 0 {
+		body["expand"] = expand
 	}
 	var page struct {
 		Issues []issue `json:"issues"`
 	}
-	err := s.jira.do(ctx, t, http.MethodPost, t.api("/issue/bulkfetch"), map[string]any{"issueIdsOrKeys": keys, "fields": fields}, &page)
+	err := s.jira.do(ctx, t, http.MethodPost, t.api("/issue/bulkfetch"), body, &page)
 	return page.Issues, err
 }
 
 func missing(ref string) *trackerv1.PolledTicketState {
-	return &trackerv1.PolledTicketState{TicketRef: ref, ExternalStatus: "missing"}
+	return &trackerv1.PolledTicketState{TicketRef: ref, Missing: true}
 }
 
-func stateOf(ref string, i issue) *trackerv1.PolledTicketState {
-	return &trackerv1.PolledTicketState{TicketRef: ref, ExternalStatus: i.Fields.Status.Name, Closed: i.done(), Resolution: i.resolution(), UpdatedAtRfc3339: rfc3339(i.Fields.Updated)}
+func (t *target) stateOf(site, ref string, i issue) *trackerv1.PolledTicketState {
+	out := &trackerv1.PolledTicketState{TicketRef: ref, PlatformId: i.ID, TicketUrl: link(site, i.Key), ExternalStatus: i.Fields.Status.Name, Closed: i.done(), Resolution: i.resolution(),
+		UpdatedAtRfc3339: rfc3339(i.Fields.Updated)}
+	switch i.Fields.Status.Category.Key {
+	case "done":
+		out.Category, out.Reason = "done", t.reason(i.resolution(), i.Fields.Status.Name)
+	case "indeterminate":
+		out.Category = "doing"
+	default:
+		out.Category = "todo"
+	}
+	if i.Fields.Assignee != nil {
+		out.AssigneeName = i.Fields.Assignee.DisplayName
+	}
+	if i.Key != strings.ToUpper(strings.TrimSpace(ref)) { // it was moved to another project
+		out.CurrentRef = i.Key
+	}
+	return out
 }
 
-// rfc3339 changes the way Jira writes a time: its zone has no colon.
+// jiraTime is how Jira writes a time: its zone has no colon.
+const jiraTime = "2006-01-02T15:04:05.999-0700"
+
+// rfc3339 changes a time of Jira.
 func rfc3339(s string) string {
-	at, err := time.Parse("2006-01-02T15:04:05.999-0700", s)
+	at, err := time.Parse(jiraTime, s)
 	if err != nil {
 		return ""
 	}

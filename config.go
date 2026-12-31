@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	trackerv1 "github.com/rampart-aspm/jira-tracker/api/tracker/v1"
@@ -36,15 +37,17 @@ func loadConfig(getenv func(string) string) (config, error) {
 
 // settings are spec.config of the TicketTracker.
 type settings struct {
-	URL             string         `json:"url"`
-	Deployment      string         `json:"deployment"` // cloud or datacenter. Empty: by the address
-	Email           string         `json:"email"`      // of the account the token belongs to
-	DefaultProject  string         `json:"defaultProject"`
-	IssueType       string         `json:"issueType"`
-	Labels          []string       `json:"labels"`
-	CloseStatus     string         `json:"closeStatus"`
-	CloseResolution string         `json:"closeResolution"`
-	CustomFields    map[string]any `json:"customFields"` // Rampart fills them in; here only their names count
+	URL             string   `json:"url"`
+	Deployment      string   `json:"deployment"` // cloud or datacenter. Empty: by the address
+	Email           string   `json:"email"`      // of the account the token belongs to
+	DefaultProject  string   `json:"defaultProject"`
+	IssueType       string   `json:"issueType"`
+	Labels          []string `json:"labels"`
+	CloseStatus     string   `json:"closeStatus"`
+	CloseResolution string   `json:"closeResolution"`
+	// CloseReasons says what a name of this Jira means, for a resolution or a status that is done: "Rejected": "false_positive".
+	CloseReasons map[string]string `json:"closeReasons"`
+	CustomFields map[string]any    `json:"customFields"` // Rampart fills them in; here only their names count
 }
 
 // target is one tenant's Jira: where its tickets go and how it signs in.
@@ -109,6 +112,13 @@ func parseTarget(t *trackerv1.TargetContext) (*target, error) {
 		set.IssueType = "Task" // what every project of Jira comes with. A Bug is not in all of them
 	}
 	set.CloseStatus, set.CloseResolution = strings.TrimSpace(s.CloseStatus), strings.TrimSpace(s.CloseResolution)
+	set.CloseReasons = map[string]string{}
+	for name, reason := range s.CloseReasons {
+		if !slices.Contains(reasons, reason) {
+			return nil, fmt.Errorf("spec.config.closeReasons: %q is %q, and it can be %s", name, reason, strings.Join(reasons, ", "))
+		}
+		set.CloseReasons[plainName(name)] = reason
+	}
 	set.Labels = nil
 	for _, l := range s.Labels {
 		if !labelName.MatchString(l) {
