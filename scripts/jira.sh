@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Starts a Jira Data Center in Docker and answers its setup pages, so that the live tests have a real one: http://127.0.0.1:8080, the administrator
-# admin / admin. It is for CI. The licence is one of those that Atlassian publishes to test apps with. It ends after three hours.
+# admin, whose token is in the file $JIRA_TOKEN_FILE. It is for CI. The licence is one of those that Atlassian publishes to test apps with. It ends after three hours.
 set -euo pipefail
 version=${JIRA_VERSION:-10.3}
+token=${JIRA_TOKEN_FILE:?the file for the token}
 base=http://127.0.0.1:8080
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
@@ -32,6 +33,7 @@ until s=$(state); [[ "$s" == state:FIRST_RUN ]]; do
   sleep 5
 done
 
-python3 -I "$(dirname "$0")/jira-setup.py" "$base" "$licence" || { docker logs --tail 40 jira >&2; exit 1; }
-curl -fsS -u admin:admin "$base/rest/api/2/myself" -o /dev/null
-curl -fsS -u admin:admin "$base/rest/api/2/serverInfo"; echo   # a private Jira answers 401 to a stranger
+python3 -I "$(dirname "$0")/jira-setup.py" "$base" "$licence" "$token" || { docker logs --tail 40 jira >&2; exit 1; }
+for what in myself serverInfo; do # a private Jira tells a stranger nothing
+  curl -sS --fail-with-body -H @<(printf 'Authorization: Bearer %s' "$(<"$token")") "$base/rest/api/2/$what"; echo
+done

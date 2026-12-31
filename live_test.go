@@ -89,6 +89,15 @@ func TestSmoke(t *testing.T) {
 	t.Logf("version %s", m.GetVersion())
 }
 
+func adminToken(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(os.Getenv("LIVE_JIRA_TOKEN_FILE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
 // admin calls Jira as its administrator, for what the tracker itself never does.
 func admin(t *testing.T, method, path string, body, out any) int {
 	t.Helper()
@@ -97,7 +106,7 @@ func admin(t *testing.T, method, path string, body, out any) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.SetBasicAuth("admin", "admin")
+	req.Header.Set("Authorization", "Bearer "+adminToken(t))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Atlassian-Token", "no-check")
 	resp, err := http.DefaultClient.Do(req)
@@ -126,14 +135,10 @@ func TestLiveTicket(t *testing.T) {
 	}
 	// Two projects: one with the workflow that Jira has always come with, whose way to the end asks for a resolution, and a board.
 	must(admin(t, "POST", "/rest/api/2/project", map[string]any{"key": "SEC", "name": "Security", "projectTypeKey": "software", "lead": "admin"}, nil))
-	must(admin(t, "POST", "/rest/api/2/project", map[string]any{"key": "PAY", "name": "Payments", "projectTypeKey": "software", "projectTemplateKey": "com.pyxis.greenhopper.jira:gh-simplified-kanban-classic", "lead": "admin"}, nil))
+	must(admin(t, "POST", "/rest/api/2/project", map[string]any{"key": "PAY", "name": "Payments", "projectTypeKey": "software", "projectTemplateKey": "com.pyxis.greenhopper.jira:gh-kanban-template", "lead": "admin"}, nil))
 	must(admin(t, "POST", "/rest/api/2/user", map[string]any{"name": "robin", "password": "robin", "emailAddress": "robin@example.com", "displayName": "Robin A.", "applicationKeys": []string{"jira-software"}}, nil))
-	var pat struct {
-		Token string `json:"rawToken"`
-	}
-	must(admin(t, "POST", "/rest/pat/latest/tokens", map[string]any{"name": "rampart", "expirationDuration": 1}, &pat))
 
-	target := connection(pat.Token, map[string]any{"url": os.Getenv("LIVE_JIRA"), "defaultProject": "SEC"})
+	target := connection(adminToken(t), map[string]any{"url": os.Getenv("LIVE_JIRA"), "defaultProject": "SEC"})
 	chk, err := c.Check(soon(t), &trackerv1.CheckRequest{Target: target})
 	ok(t, err, chk.GetError())
 	if chk.GetAccountId() != "admin" {

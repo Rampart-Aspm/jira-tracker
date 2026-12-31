@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Answers the setup pages of a new Jira Data Center, as a person would in a browser: it follows the page that Jira opens, fills in its form and
-sends it. For CI. Usage: jira-setup.py <address> <licence>"""
-import html.parser, http.cookiejar, json, re, sys, time, urllib.error, urllib.parse, urllib.request
+sends it. Then it makes a personal access token for the administrator. For CI. Usage: jira-setup.py <address> <licence> <file for the token>"""
+import html.parser, http.cookiejar, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 base, licence = sys.argv[1].rstrip("/"), sys.argv[2]
 ANSWERS = {
@@ -100,3 +100,14 @@ while state() != "RUNNING":
     if status >= 400:
         sys.exit(words(page))
 print("Jira is RUNNING")
+
+# The setup leaves the browser signed in. The token is made with that, because a newer Jira does not take a password in its API.
+want = json.dumps({"name": "live tests", "expirationDuration": 1}).encode()
+req = urllib.request.Request(base + "/rest/pat/latest/tokens", want, {"Content-Type": "application/json", "X-Atlassian-Token": "no-check"})
+try:
+    with browser.open(req, timeout=120) as r:
+        token = json.load(r)["rawToken"]
+except urllib.error.HTTPError as e:
+    sys.exit(f"no token: {e.code} {e.read().decode('utf-8', 'replace')[:1500]}")
+with os.fdopen(os.open(sys.argv[3], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+    f.write(token)

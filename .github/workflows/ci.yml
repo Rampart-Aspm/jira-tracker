@@ -116,6 +116,7 @@ jobs:
         run: scripts/jira.sh
         env:
           JIRA_VERSION: ${{ matrix.jira }}
+          JIRA_TOKEN_FILE: ${{ runner.temp }}/jira-token
       - name: Start the container as Kubernetes does
         run: docker run -d --name tracker --network host -e TRACKER_LISTEN=127.0.0.1:50051 --read-only --cap-drop ALL --security-opt no-new-privileges --memory 128m jira-tracker:ci
       - name: The tests
@@ -123,6 +124,7 @@ jobs:
         env:
           LIVE_ADDR: 127.0.0.1:50051
           LIVE_JIRA: http://127.0.0.1:8080
+          LIVE_JIRA_TOKEN_FILE: ${{ runner.temp }}/jira-token
       - name: What the container and Jira wrote
         if: failure()
         run: docker logs tracker || true; docker logs --tail 80 jira || true; docker exec jira sh -c 'tail -n 150 /var/atlassian/application-data/jira/log/atlassian-jira.log' || true
