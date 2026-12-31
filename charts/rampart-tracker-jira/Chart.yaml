@@ -1,0 +1,13 @@
+apiVersion: v2
+name: rampart-tracker-jira
+description: "A Rampart ticket tracker for Jira Cloud and Jira Data Center: it opens and controls tickets, and shows them in Rampart. With the ClusterExternalTracker or ExternalTracker that tells Rampart about it."
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+keywords: [rampart, aspm, ticketing, jira, jira-cloud, jira-data-center, grpc]
+home: https://github.com/Rampart-Aspm/jira-tracker
+sources:
+  - https://github.com/Rampart-Aspm/jira-tracker
+annotations:
+  rampart.aspm.dev/needs-crds: "ClusterExternalTracker ExternalTracker"

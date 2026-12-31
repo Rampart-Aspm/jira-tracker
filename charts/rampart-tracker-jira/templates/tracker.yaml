@@ -1,0 +1,27 @@
+{{- if .Values.tracker.enabled }}
+{{- $scope := .Values.tracker.scope }}
+apiVersion: rampart.aspm.dev/v1alpha1
+{{- if eq $scope "cluster" }}
+kind: ClusterExternalTracker
+{{- else }}
+kind: ExternalTracker
+{{- end }}
+metadata:
+  name: {{ .Values.tracker.name | default (include "tracker.fullname" .) }}
+  {{- if eq $scope "namespace" }}
+  namespace: {{ .Release.Namespace }}   # Rampart lets a tenant's tracker name only a Service of its own namespace
+  {{- end }}
+  labels:
+    {{- include "tracker.labels" . | nindent 4 }}
+spec:
+  enabled: true
+  protocol: grpc
+  service:
+    name: {{ include "tracker.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+    port: {{ .Values.service.port }}
+  timeoutSeconds: {{ .Values.tracker.timeoutSeconds }}
+  tls:
+    # Rampart uses TLS unless it is told not to. With TLS it checks the certificate against the public authorities its image knows.
+    insecure: {{ empty .Values.tls.secretName }}
+{{- end }}

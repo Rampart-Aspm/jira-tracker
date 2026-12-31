@@ -1,0 +1,17 @@
+# binaries and temp files
+/jira-tracker
+*.test
+*.out
+*.tmp
+
+# a secret must never be committed
+token
+*.token
+*.pat
+*.pem
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

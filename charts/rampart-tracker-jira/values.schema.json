@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "replicaCount": {"type": "integer", "minimum": 1},
+    "tracker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "scope": {"enum": ["cluster", "namespace"]},
+        "name": {"type": "string"},
+        "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 300}
+      }
+    },
+    "extraEnv": {"type": "array", "items": {"type": "object", "required": ["name"]}},
+    "service": {"type": "object", "properties": {"port": {"type": "integer", "minimum": 1024, "maximum": 65535}}}
+  }
+}

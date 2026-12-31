@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  schedule:
+    - cron: "40 5 * * 1"   # Jira changes without this repository changing
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: "Go: format, vet, lint, tests"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./... && go vet -tags live ./...
+      - name: golangci-lint
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          golangci-lint run --build-tags live ./...
+      - name: "Tests (the race detector)"
+        run: go test -race -count=1 -cover ./...
+      - run: shellcheck -S warning scripts/*.sh
+      - name: Known vulnerabilities that the program reaches
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  chart:
+    name: The chart renders and refuses what cannot work
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.16.2
+      - run: scripts/check-chart.sh
+
+  contract:
+    name: The vendored contract is Rampart's
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check-contract.sh
+        env:
+          RAMPART_REF: ${{ vars.RAMPART_REF || 'main' }}
+
+  image:
+    name: The image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t jira-tracker:ci .
+      - run: docker save jira-tracker:ci | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+  kind:
+    name: The chart installs, for every tenant and for one
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.16.2
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: jira-tracker
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: docker load < image.tar.gz && kind load docker-image jira-tracker:ci --name jira-tracker
+      - run: scripts/kind.sh
+        env:
+          IMAGE: jira-tracker:ci
+
+  # A Data Center of our own on the runner, with the licence for tests that Atlassian publishes, which ends after three hours. A ticket goes through
+  # its whole life there, and Jira calls back. The two public sites of Atlassian say what a token that is not one gets.
+  live:
+    name: On a real Jira (${{ matrix.jira }})
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        jira: ["10.3.24", "11.3.15"]   # the two lines with long support
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: docker load < image.tar.gz
+      - name: Start Jira and set it up
+        run: scripts/jira.sh
+        env:
+          JIRA_VERSION: ${{ matrix.jira }}
+      - name: Start the container as Kubernetes does
+        run: docker run -d --name tracker --network host -e TRACKER_LISTEN=127.0.0.1:50051 --read-only --cap-drop ALL --security-opt no-new-privileges --memory 128m jira-tracker:ci
+      - name: The tests
+        run: go test -tags live -run "TestSmoke|TestLive" -v -count=1 -timeout 15m .
+        env:
+          LIVE_ADDR: 127.0.0.1:50051
+          LIVE_JIRA: http://127.0.0.1:8080
+      - name: What the container and Jira wrote
+        if: failure()
+        run: docker logs tracker; docker logs --tail 80 jira; docker exec jira sh -c 'tail -n 150 /var/atlassian/application-data/jira/log/atlassian-jira.log' || true

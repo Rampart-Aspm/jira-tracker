@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tracker.fullname" . }}
+  labels:
+    {{- include "tracker.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "tracker.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tracker.selector" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: tracker
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: grpc
+              containerPort: {{ .Values.service.port }}
+          env:
+            - {name: TRACKER_LISTEN, value: {{ printf ":%d" (int .Values.service.port) | quote }}}
+            {{- if .Values.tls.secretName }}
+            - {name: TLS_CERT_FILE, value: /var/run/secrets/tls/tls.crt}
+            - {name: TLS_KEY_FILE, value: /var/run/secrets/tls/tls.key}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- range $probe := list "readinessProbe" "livenessProbe" }}
+          {{ $probe }}:
+            {{- if $.Values.tls.secretName }}
+            tcpSocket: {port: grpc}   # the kubelet has no gRPC probe over TLS
+            {{- else }}
+            grpc: {port: {{ $.Values.service.port }}}
+            {{- end }}
+            periodSeconds: 10
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- if or .Values.tls.secretName .Values.extraVolumeMounts }}
+          volumeMounts:
+            {{- if .Values.tls.secretName }}
+            - {name: tls, mountPath: /var/run/secrets/tls, readOnly: true}
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+      {{- if or .Values.tls.secretName .Values.extraVolumes }}
+      volumes:
+        {{- if .Values.tls.secretName }}
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

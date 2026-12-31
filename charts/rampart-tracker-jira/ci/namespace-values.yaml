@@ -1,0 +1,12 @@
+# One tenant's namespace, a network policy, a proxy and TLS: what CI renders and checks.
+tracker:
+  scope: namespace
+  name: jira
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: rampart}}
+extraEnv:
+  - {name: HTTPS_PROXY, value: "http://proxy.example.com:3128"}
+tls:
+  secretName: tracker-tls

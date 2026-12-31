@@ -1,0 +1,17 @@
+The Jira tracker is installed in {{ .Release.Namespace }} as {{ include "tracker.fullname" . }}:{{ .Values.service.port }} (gRPC).
+{{- $name := .Values.tracker.name | default (include "tracker.fullname" .) }}
+{{- if .Values.tracker.enabled }}
+
+Rampart was told about it with {{ if eq .Values.tracker.scope "cluster" }}the ClusterExternalTracker{{ else }}the ExternalTracker in this namespace{{ end }} {{ $name }}. A tenant uses it with a TicketTracker in its namespace:
+
+  apiVersion: rampart.aspm.dev/v1alpha1
+  kind: TicketTracker
+  metadata: {name: jira}
+  spec:
+    trackerRef: {scope: {{ ternary "cluster" "tenant" (eq .Values.tracker.scope "cluster") }}, name: {{ $name }}}
+    config: {url: "https://example.atlassian.net", email: ACCOUNT, defaultProject: KEY}
+    credentialsSecretRef: {name: jira, key: token}
+{{- else }}
+
+No resource was created (tracker.enabled=false): create a ClusterExternalTracker or ExternalTracker that points at the Service above.
+{{- end }}
