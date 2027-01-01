@@ -306,16 +306,11 @@ func (s *server) actOnTicket(ctx context.Context, t *target, key, action string,
 		}
 		return tell(s.comment(ctx, t, key, v["text"]), "The comment is on "+key+".", page)
 	case "assign":
-		var who any // null takes the ticket off everybody
 		done := "Nobody is assigned to " + key + " now."
 		if v["person"] != "" {
-			who, done = v["person"], key+" has a new assignee."
+			done = key + " has a new assignee."
 		}
-		field := "name"
-		if t.cloud {
-			field = "accountId"
-		}
-		return tell(s.jira.do(ctx, t, http.MethodPut, path+"/assignee", map[string]any{field: who}, nil), done, page)
+		return tell(s.assign(ctx, t, key, v["person"]), done, page)
 	case "follow":
 		if v["person"] == "" {
 			return refused("choose a person")

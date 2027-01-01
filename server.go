@@ -67,7 +67,7 @@ func (s *server) GetMetadata(context.Context, *trackerv1.GetMetadataRequest) (*t
 	return &trackerv1.GetMetadataResponse{
 		Provider: "jira", DisplayName: "Jira", Version: version,
 		Description:      "Opens and controls tickets in Jira Cloud and Jira Data Center.",
-		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "poll", "two_way_webhook", "screen", "pages"},
+		Capabilities:     []string{"create_issue", "find_by_label", "comment", "close", "reopen", "find_ticket", "assign", "poll", "two_way_webhook", "screen", "pages"},
 		ConfigSchemaJson: configSchema,
 		DeclaredSecrets: []*trackerv1.SecretDeclaration{
 			{Name: "credentials", Holds: "An API token of Jira Cloud, or a personal access token of Data Center", Purpose: "Signs in to the API of Jira", Required: true},

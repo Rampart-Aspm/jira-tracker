@@ -4,14 +4,15 @@ A [Rampart](https://github.com/taha2samy-3/Rampart) **ticket tracker** for Jira 
 
 - opens a ticket for a finding, finds it again, comments on it, closes it when the finding is closed, and opens it again when the finding comes back;
 - tells Rampart what people do to a ticket in Jira: that it was closed and why, opened again, moved or deleted, and who has it;
+- finds a ticket that somebody opened, so that a person links it to a finding, and gives a ticket to a person, both from the page of the finding;
 - brings its **own screen into Rampart**: who gets a ticket, in which project, with which priority, and how a ticket would look before one is opened;
 - shows the open tickets on that screen, with *Comment*, *Assign*, *Add a follower* and *Start the work*, and says whether each project takes tickets.
 
 It stores nothing. The mapping made on the screen is kept by Rampart, and the token comes with each call. This repository holds the service, its image, and the Helm chart that
 installs it and tells Rampart about it.
 
-> The screen needs a Rampart with the contract in [`api/tracker/v1/tracker.proto`](api/tracker/v1/tracker.proto) (`Describe`, `Lookup`, `Preview`, `Show`, `Act`). An older Rampart
-> opens, comments and closes tickets, and shows no screen.
+> The screen needs a Rampart with the contract in [`api/tracker/v1/tracker.proto`](api/tracker/v1/tracker.proto) (`Describe`, `Lookup`, `Preview`, `Show`, `Act`), and linking
+> and assigning need `FindTicket` and `Assign`. An older Rampart opens, comments and closes tickets, and does not show the rest.
 
 ## Install
 
@@ -110,6 +111,13 @@ page *Projects* say so.
 | `customFields` | More fields, by their id, as `customfield_10050: "{{ finding.risk_score }}"`. Rampart fills them in. |
 | `deployment` | `cloud` or `datacenter`. Needed only when the address does not say it: a Jira Cloud that does not end with `.atlassian.net`. |
 
+## From the page of a finding
+
+- **Link a ticket**: its key, its address (also of a board where it is open), or its number in `defaultProject`. Rampart then comments on it, closes it and opens it again as if it had opened it. So it must
+  be in a project that the connection uses. A ticket that was moved is followed to its new key.
+- **Assign**: the account is found as below, from the e-mail address of the member. Nobody works too, where Jira allows tickets without an assignee.
+- **Comment**: it ends with the name of the member, not with the address.
+
 ## The screen
 
 | What | How it is found |
@@ -156,7 +164,9 @@ CI also installs the chart on a kind cluster, and runs the image against a **rea
 publishes): a ticket is opened, found, commented, assigned, started, closed and reopened there in two kinds of workflow, and Jira calls back. The public sites of Atlassian are asked what a
 token that is none gets, from Cloud and from Data Center.
 
-A job of its own runs **Rampart with a real Jira** (`scripts/rampart.sh`, `rampart_test.go`): the newest published image of Rampart, this container and a Jira Data Center. New findings get tickets, a fault that is gone closes its ticket and one that comes back opens it again, a person who closes a ticket is answered, and a wrong token loses nothing.
+A job of its own runs **Rampart with a real Jira** (`scripts/rampart.sh`, `rampart_test.go`): the newest published image of Rampart, this container and a Jira Data Center. New findings get tickets, a fault that is gone closes its ticket and one that comes back opens it again, a person who closes a ticket is answered, a ticket that was there is linked, commented and given to somebody, and a wrong token loses nothing.
+
+CI also runs the test that every tracker container has to pass, `hack/tracker-check` of Rampart.
 
 `api/tracker/v1/tracker.proto` is a copy of Rampart's; CI compares the two. The repository variable `RAMPART_REF` names the branch or tag of Rampart it is compared with (`main` when
 it is empty).

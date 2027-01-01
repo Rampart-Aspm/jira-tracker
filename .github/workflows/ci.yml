@@ -125,6 +125,12 @@ jobs:
           LIVE_ADDR: 127.0.0.1:50051
           LIVE_JIRA: http://127.0.0.1:8080
           LIVE_JIRA_TOKEN_FILE: ${{ runner.temp }}/jira-token
+      - name: The test that every tracker container has to pass
+        run: |
+          git clone -q --depth 1 --branch "${{ vars.RAMPART_REF || 'main' }}" https://github.com/taha2samy-3/Rampart "$RUNNER_TEMP/rampart-source"
+          echo '{"url": "http://127.0.0.1:8080", "defaultProject": "SEC", "deployment": "datacenter"}' > "$RUNNER_TEMP/config.json"
+          cd "$RUNNER_TEMP/rampart-source"
+          go run ./hack/tracker-check -addr 127.0.0.1:50051 -config "$RUNNER_TEMP/config.json" -secret "credentials=$RUNNER_TEMP/jira-token" -places PAY -write -note "Run ${{ github.run_id }}"
       - name: What the container and Jira wrote
         if: failure()
         run: docker logs tracker || true; docker logs --tail 80 jira || true; docker exec jira sh -c 'tail -n 150 /var/atlassian/application-data/jira/log/atlassian-jira.log' || true
